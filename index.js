@@ -143,7 +143,7 @@ async function searchIGDB(rawQuery) {
         const summary = game.summary ? game.summary.slice(0, 300) + '...' : 'No summary available.';
         const platformsList = game.platforms ? game.platforms.map(p => p.name).join(', ') : 'Not specified';
 
-        const sharknyLink = `\n\n🔗 *View on Sharkny:* https://sharkny-three.vercel.app/game/${game.id}`;
+        const sharknyLink = `\n\n🔗 *View on Sharkny:* https://sharkny-three.vercel.app/games/${game.id}`;
         const alternativesFooter = runnersUp.length > 0 ? `\n\n🔎 *Other matches:* ${runnersUp.join(' • ')}` : '';
         const captionText = `🎮 *${game.name}* (${releaseYear})\n\n⭐ *Rating:* ${rating}\n\n🖥️ *Platforms:* ${platformsList}\n\n📝 *Overview:* ${summary}${sharknyLink}${alternativesFooter}`;
 
@@ -253,7 +253,7 @@ async function listIGDBGames(subArg, sock, jid) {
             const rankNum = offset + idx + 1;
             const year = g.first_release_date ? new Date(g.first_release_date * 1000).getFullYear() : 'N/A';
             const ratingStr = g.total_rating ? ` | ⭐ ${Math.round(g.total_rating)}/100` : '';
-            const link = `https://sharkny-three.vercel.app/game/${g.id}`;
+            const link = `https://sharkny-three.vercel.app/games/${g.id}`;
             const caption = `*${rankNum}. ${g.name}* (${year}${ratingStr})\n🔗 ${link}`;
 
             const imageUrl = g.cover?.image_id
