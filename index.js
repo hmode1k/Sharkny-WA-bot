@@ -1,10 +1,15 @@
 import 'dotenv/config';
 import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import readline from 'readline';
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, downloadMediaMessage } from '@whiskeysockets/baileys';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
 import { GoogleGenAI } from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // Initialize Gemini client (automatically reads process.env.GEMINI_API_KEY)
 const ai = new GoogleGenAI({});
@@ -882,9 +887,12 @@ async function checkAllDeals(sock) {
     }
 }
 
+let dealsMonitorInterval = null;
+
 function startDealsMonitor(sock) {
+    if (dealsMonitorInterval) clearInterval(dealsMonitorInterval);
     checkAllDeals(sock);
-    setInterval(() => checkAllDeals(sock), 3 * 60 * 60 * 1000);
+    dealsMonitorInterval = setInterval(() => checkAllDeals(sock), 3 * 60 * 60 * 1000);
     console.log(`[Deals Monitor] Active for targets: ${getDealAlertTargets().join(', ')}`);
 }
 
@@ -1142,22 +1150,80 @@ function setupConsoleSender(sock) {
 // 4. WHATSAPP SOCKET & ROUTER
 // ==========================================
 
-async function connectToWhatsApp() {
-    const { state, saveCreds } = await useMultiFileAuthState('auth_info_baileys');
-    const sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }) });
+// Resolve the session relative to this file, not the host's current working directory.
+// BAILEYS_AUTH_DIR can point to persistent storage on supported hosting providers.
+const AUTH_DIR = path.resolve(process.env.BAILEYS_AUTH_DIR || path.join(__dirname, 'auth_info_baileys'));
 
-    sock.ev.on('creds.update', saveCreds);
+let reconnectTimer = null;
+let reconnectAttempts = 0;
+let connectionInProgress = false;
+let consoleSenderInitialized = false;
+
+function scheduleWhatsAppReconnect(reason) {
+    if (reconnectTimer) return;
+
+    reconnectAttempts += 1;
+    const delayMs = Math.min(1000 * (2 ** Math.min(reconnectAttempts - 1, 5)), 30000);
+    console.error(`[WhatsApp] Reconnecting in ${Math.round(delayMs / 1000)}s (attempt ${reconnectAttempts}).`, reason || '');
+
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connectToWhatsApp().catch(error => {
+            connectionInProgress = false;
+            console.error('[WhatsApp] Connection attempt failed:', error);
+            scheduleWhatsAppReconnect(error.message);
+        });
+    }, delayMs);
+}
+
+async function connectToWhatsApp() {
+    if (connectionInProgress) return;
+    connectionInProgress = true;
+
+    let sock;
+    try {
+        console.log(`[WhatsApp] Loading saved auth from: ${AUTH_DIR}`);
+        const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+        sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }) });
+        sock.ev.on('creds.update', saveCreds);
+    } catch (error) {
+        connectionInProgress = false;
+        console.error('[WhatsApp] Could not load saved auth or create socket:', error);
+        scheduleWhatsAppReconnect(error.message);
+        return;
+    }
+
     sock.ev.on('connection.update', (update) => {
         const { connection, lastDisconnect, qr } = update;
+
         if (qr) {
-            console.log('Scan the QR code below to connect:');
+            console.log('[WhatsApp] QR authentication is required. Scan this code to link the device:');
             qrcode.generate(qr, { small: true });
         }
+
         if (connection === 'close') {
-            if (lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut) connectToWhatsApp();
+            connectionInProgress = false;
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            console.error(`[WhatsApp] Connection closed. Status code: ${statusCode ?? 'unknown'}`);
+
+            if (statusCode === DisconnectReason.loggedOut) {
+                console.error('[WhatsApp] Session is logged out. Saved auth was not deleted; a new QR scan may be required.');
+                return;
+            }
+
+            scheduleWhatsAppReconnect(lastDisconnect?.error?.message || 'connection closed');
         } else if (connection === 'open') {
+            connectionInProgress = false;
+            reconnectAttempts = 0;
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
             console.log('✅ Bot successfully connected to WhatsApp!');
-            setupConsoleSender(sock);
+            if (!consoleSenderInitialized) {
+                setupConsoleSender(sock);
+                consoleSenderInitialized = true;
+            }
             startDealsMonitor(sock);
         }
     });
