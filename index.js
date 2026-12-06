@@ -1203,8 +1203,18 @@ async function connectToWhatsApp() {
 
         if (connection === 'close') {
             connectionInProgress = false;
-            const statusCode = lastDisconnect?.error?.output?.statusCode;
-            console.error(`[WhatsApp] Connection closed. Status code: ${statusCode ?? 'unknown'}`);
+            const disconnectError = lastDisconnect?.error;
+            const statusCode = disconnectError?.output?.statusCode;
+
+            console.error('\n========== WHATSAPP DISCONNECT ==========');
+            console.error('Status code:', statusCode ?? 'unknown');
+            console.error('Error name:', disconnectError?.name ?? 'unknown');
+            console.error('Error message:', disconnectError?.message ?? 'unknown');
+            console.error('Error stack:', disconnectError?.stack ?? 'not available');
+            console.error('HTTP response data:', disconnectError?.output?.payload ?? 'none');
+            console.error('Full error object:');
+            console.dir(disconnectError, { depth: 8, colors: false });
+            console.error('=========================================\n');
 
             if (statusCode === DisconnectReason.loggedOut) {
                 console.error('[WhatsApp] Session is logged out. Saved auth was not deleted; a new QR scan may be required.');
