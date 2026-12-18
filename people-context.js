@@ -114,7 +114,7 @@ const isGroupJid = (jid) => typeof jid === 'string' && jid.endsWith('@g.us');
 function cleanDisplayName(value, jid = null) {
     if (typeof value !== 'string') return null;
     const name = value.trim();
-    if (!name || name === jid || /@(s\\.whatsapp\\.net|lid|g\\.us)$/.test(name)) return null;
+    if (!name || name === jid || /@(s\.whatsapp\\.net|lid|g\.us)$/.test(name)) return null;
     return name;
 }
 
