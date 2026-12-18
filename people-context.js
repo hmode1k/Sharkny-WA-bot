@@ -321,6 +321,37 @@ export function searchPeopleMemories({ groupJid, query = '', includeSuggested = 
     return { groupFacts, members: memberRows };
 }
 
+export function getMemberFacts({ groupJid, participantJid, includeSuggested = false }) {
+    if (!isGroupJid(groupJid) || !participantJid) return [];
+    const statusClause = includeSuggested ? '' : " AND status = 'confirmed'";
+    return db.prepare(`
+        SELECT id, fact, status, source_jid, updated_at
+        FROM member_facts
+        WHERE group_jid = ? AND participant_jid = ? ${statusClause}
+        ORDER BY updated_at DESC LIMIT 30
+    `).all(groupJid, participantJid);
+}
+
+export function approvePeopleMemory({ groupJid, memoryId }) {
+    if (!isGroupJid(groupJid)) throw new Error('Memory approval is only available in groups.');
+    const id = Number(memoryId);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Memory ID must be a positive integer.');
+
+    const member = db.prepare("SELECT id FROM member_facts WHERE id = ? AND group_jid = ? AND status = 'suggested'").get(id, groupJid);
+    if (member) {
+        db.prepare("UPDATE member_facts SET status = 'confirmed', updated_at = ? WHERE id = ? AND group_jid = ?").run(nowIso(), id, groupJid);
+        return { approved: true, type: 'member' };
+    }
+
+    const group = db.prepare("SELECT id FROM group_facts WHERE id = ? AND group_jid = ? AND status = 'suggested'").get(id, groupJid);
+    if (group) {
+        db.prepare("UPDATE group_facts SET status = 'confirmed', updated_at = ? WHERE id = ? AND group_jid = ?").run(nowIso(), id, groupJid);
+        return { approved: true, type: 'group' };
+    }
+
+    return { approved: false };
+}
+
 export function forgetPeopleMemory({ groupJid, memoryId, sourceJid = null }) {
     if (!isGroupJid(groupJid)) throw new Error('Memory deletion is only available in groups.');
     const id = Number(memoryId);
