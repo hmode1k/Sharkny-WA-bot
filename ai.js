@@ -308,14 +308,8 @@ export async function handleAI(args, msg, sock) {
         const availableModelIds = await getAvailableModelIds(client);
 
         if (groupJid) {
-            const avatarTargets = [...new Set([senderJid, ...mentionedJids].filter(Boolean))].slice(0, 3);
-            for (const participantJid of avatarTargets) {
-                try {
-                    await ensureMemberAvatarDescription(sock, groupJid, participantJid);
-                } catch (error) {
-                    console.warn('[PeopleContext] Could not describe member avatar:', error?.message || error);
-                }
-            }
+            // Avatar images are analyzed only when a user explicitly invokes !who.
+            // Any cached description can then be reused as ordinary group context.
             peopleContext = getPeopleContextForAI({ groupJid, senderJid, mentionedJids });
         }
 
