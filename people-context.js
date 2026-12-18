@@ -421,6 +421,7 @@ export function searchPeopleMemories({ groupJid, query = '', includeSuggested = 
         WHERE mf.group_jid = ? ${statusClause}
         ORDER BY mf.updated_at DESC LIMIT ?
     `).all(groupJid, Math.max(1, Math.min(Number(limit) || 30, 100)))
+        .map((item) => ({ ...item, display_name: cleanDisplayName(item.display_name, item.participant_jid) || 'Unnamed member' }))
         .filter((item) => !cleanQuery || `${item.display_name} ${item.fact}`.toLowerCase().includes(cleanQuery));
 
     return {
@@ -554,7 +555,8 @@ export function listGroupMembers(groupJid, limit = 30) {
         JOIN participants p ON p.participant_jid = gm.participant_jid
         WHERE gm.group_jid = ?
         ORDER BY gm.last_seen DESC LIMIT ?
-    `).all(groupJid, Math.max(1, Math.min(Number(limit) || 30, 100)));
+    `).all(groupJid, Math.max(1, Math.min(Number(limit) || 30, 100)))
+        .map((item) => ({ ...item, display_name: cleanDisplayName(item.display_name, item.participant_jid) || 'Unnamed member' }));
 }
 
 export function getPeopleDatabasePath() {
