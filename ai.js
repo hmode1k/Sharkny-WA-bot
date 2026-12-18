@@ -28,10 +28,11 @@ const MODEL_CACHE_MS = 5 * 60 * 1000;
 // Discover models available to this API key, then prefer stronger general models.
 // Images use a vision-capable model instead of a text-only model.
 const TEXT_MODEL_PREFERENCES = [
-    // GPT-OSS models are reserved for web-search handoffs, not routine chat.
+    'openai/gpt-oss-120b',
     'minimaxai/minimax-m2.7',
     'qwen/qwen3.8-27b',
     'llama-3.3-70b-versatile',
+    'openai/gpt-oss-20b',
     'llama-3.1-8b-instant'
 ];
 
@@ -150,8 +151,8 @@ const PEOPLE_TOOLS = [
 ];
 
 
-// Prefer 20B to preserve 120B quota; use 120B only if 20B is unavailable or fails.
-const BROWSER_SEARCH_MODELS = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
+// Use GPT-OSS 120B for every delegated browser search; 20B is intentionally excluded.
+const BROWSER_SEARCH_MODELS = ['openai/gpt-oss-120b'];
 
 const SEARCH_WEB_TOOL = {
     type: 'function',
@@ -183,6 +184,63 @@ const SEARCH_IMAGES_TOOL = {
 
 function isBrowserSearchModel(modelId) {
     return BROWSER_SEARCH_MODELS.includes(modelId);
+}
+
+function getHeader(headers, name) {
+    if (!headers) return null;
+    if (typeof headers.get === 'function') return headers.get(name);
+    return headers[name] ?? headers[name.toLowerCase()] ?? null;
+}
+
+function formatRateLimitReport(headers, statusCode = 200) {
+    const fields = [
+        ['Request limit', 'x-ratelimit-limit-requests'],
+        ['Requests remaining', 'x-ratelimit-remaining-requests'],
+        ['Request reset', 'x-ratelimit-reset-requests'],
+        ['Token limit', 'x-ratelimit-limit-tokens'],
+        ['Tokens remaining', 'x-ratelimit-remaining-tokens'],
+        ['Token reset', 'x-ratelimit-reset-tokens'],
+        ['Retry after', 'retry-after']
+    ];
+    const lines = fields
+        .map(([label, key]) => {
+            const value = getHeader(headers, key);
+            return value !== null && value !== undefined && String(value).trim()
+                ? `${label}: ${String(value).trim()}`
+                : null;
+        })
+        .filter(Boolean);
+
+    if (!lines.length) {
+        return statusCode === 429
+            ? 'Groq rejected the GPT-OSS 120B probe with HTTP 429, but did not expose rate-limit headers. Check the Groq Console Limits page for the reset time.'
+            : 'Groq did not return rate-limit headers for GPT-OSS 120B. Check the Groq Console Limits page for account limits.';
+    }
+
+    return [
+        'GPT-OSS 120B rate-limit headers:',
+        ...lines,
+        statusCode === 429 ? 'Status: rate-limited (HTTP 429).' : 'Status: probe request succeeded.',
+        'Note: this check sends one tiny GPT-OSS 120B request, so it uses one request if the API accepts it.'
+    ].join('\\n');
+}
+
+async function checkGptOss120RateLimits(client) {
+    try {
+        const result = await client.chat.completions.create({
+            model: 'openai/gpt-oss-120b',
+            messages: [{ role: 'user', content: 'Reply with OK.' }],
+            reasoning_effort: 'low',
+            max_completion_tokens: 1
+        }).withResponse();
+
+        return formatRateLimitReport(result.response?.headers, result.response?.status || 200);
+    } catch (error) {
+        const status = Number(error?.status || error?.statusCode || 0);
+        const headers = error?.headers || error?.response?.headers;
+        if (status === 429) return formatRateLimitReport(headers, status);
+        throw error;
+    }
 }
 
 async function performBrowserSearch(client, query, conversationMessages = []) {
@@ -418,7 +476,10 @@ export async function handleAI(args, msg, sock) {
     const senderJid = getParticipantJid(msg);
     const mentionedJids = Array.isArray(contextInfo?.mentionedJid) ? contextInfo.mentionedJid : [];
     const showModelFlag = /\s*\[model\]\s*$/i.test(args || '');
-    const cleanArgs = showModelFlag ? String(args).replace(/\s*\[model\]\s*$/i, '').trim() : args;
+    const showUsageFlag = /\s*\[usage\]\s*$/i.test(args || '');
+    const cleanArgs = String(args || '')
+        .replace(/\s*\[(?:model|usage)\]\s*$/i, '')
+        .trim();
     let peopleContext = '';
 
     let quotedText = '';
@@ -456,7 +517,7 @@ export async function handleAI(args, msg, sock) {
         textPrompt = cleanArgs;
     } else if (quotedImageBuffer) {
         textPrompt = 'Describe and analyze the attached image.';
-    } else {
+    } else if (!showUsageFlag) {
         return { text: '⚠️ Please provide a prompt or reply to a message with `!ai`.' };
     }
 
@@ -464,6 +525,11 @@ export async function handleAI(args, msg, sock) {
 
     try {
         const client = getGroqClient();
+
+        if (showUsageFlag) {
+            return { text: await checkGptOss120RateLimits(client) };
+        }
+
         const hasImage = Boolean(quotedImageBuffer);
         const availableModelIds = await getAvailableModelIds(client);
 
