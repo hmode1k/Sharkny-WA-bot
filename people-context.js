@@ -265,9 +265,10 @@ export function observeGroupMessage(msg, body = getMessageText(msg?.message)) {
         ? [...new Set(contextInfo.mentionedJid.filter((jid) => typeof jid === 'string' && jid).map(resolveParticipantJid))]
         : [];
 
+    const senderName = cleanDisplayName(msg.pushName, senderJid);
     upsertGroup(groupJid);
-    upsertParticipant(senderJid, msg.pushName || null);
-    upsertGroupMember(groupJid, senderJid, msg.pushName || null);
+    upsertParticipant(senderJid, senderName);
+    upsertGroupMember(groupJid, senderJid, senderName);
 
     for (const mentionedJid of mentionedJids) {
         upsertParticipant(mentionedJid, null);
@@ -277,7 +278,7 @@ export function observeGroupMessage(msg, body = getMessageText(msg?.message)) {
     return {
         groupJid,
         senderJid,
-        senderName: msg.pushName || null,
+        senderName,
         body: String(body || ''),
         mentionedJids
     };
@@ -503,7 +504,7 @@ export function getPeopleContextForAI({ groupJid, senderJid, mentionedJids = [] 
     const members = db.prepare(`
         SELECT gm.participant_jid,
                COALESCE(gm.display_name, p.push_name, 'Unnamed member') AS display_name,
-               p.profile_picture_description, p.profile_picture_url
+               p.profile_picture_description, p.profile_picture_description_url, p.profile_picture_url
         FROM group_members gm
         JOIN participants p ON p.participant_jid = gm.participant_jid
         WHERE gm.group_jid = ?
