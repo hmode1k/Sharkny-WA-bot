@@ -21,7 +21,7 @@ For AI replies, add `GROQ_API_KEY` to your hosting console's environment variabl
 
 ## People and group memory (first phase)
 
-The bot learns group participants from incoming messages and periodically syncs group metadata through Baileys. It stores stable participant identifiers separately from changeable display names, resolves available participant aliases, records actual mention metadata, and can retrieve profile pictures when WhatsApp permits it.
+The bot learns group participants from incoming messages and periodically syncs group metadata through Baileys. It stores stable participant identifiers separately from changeable display names, resolves available participant aliases, and records actual mention metadata. `!who` can retrieve a profile picture and ask Groq to describe its visible contents; that description is cached for future AI context. Avatar analysis happens only when someone explicitly runs `!who`, not on every message.
 
 SQLite uses Node's built-in `node:sqlite` module, so no native SQLite npm package is required. The database defaults to `data/sharkny-context.sqlite` relative to the project directory. Configure `BOT_DATA_DIR` to move the data directory to another persistent location, or `PEOPLE_DB_PATH` to set the database file directly. Keep this directory persistent and do not commit it.
 
