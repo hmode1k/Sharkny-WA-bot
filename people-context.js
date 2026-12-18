@@ -286,7 +286,7 @@ export function observeGroupMessage(msg, body = getMessageText(msg?.message)) {
 export function getMemberProfile(groupJid, participantJid) {
     if (!isGroupJid(groupJid) || !participantJid) return null;
     participantJid = resolveParticipantJid(participantJid);
-    return db.prepare(`
+    const profile = db.prepare(`
         SELECT gm.group_jid, gm.participant_jid,
                COALESCE(gm.display_name, p.push_name, 'Unnamed member') AS display_name,
                p.push_name, p.profile_picture_url, p.profile_picture_fetched_at,
@@ -296,6 +296,11 @@ export function getMemberProfile(groupJid, participantJid) {
         JOIN participants p ON p.participant_jid = gm.participant_jid
         WHERE gm.group_jid = ? AND gm.participant_jid = ?
     `).get(groupJid, participantJid) || null;
+    if (!profile) return null;
+    profile.display_name = cleanDisplayName(profile.display_name, profile.participant_jid)
+        || cleanDisplayName(profile.push_name, profile.participant_jid)
+        || 'Unnamed member';
+    return profile;
 }
 
 export async function getMemberProfilePicture(sock, groupJid, participantJid, { forceRefresh = false } = {}) {
@@ -521,7 +526,7 @@ export function getPeopleContextForAI({ groupJid, senderJid, mentionedJids = [] 
         const facts = factQuery.all(groupJid, member.participant_jid);
         memberFacts.push({
             ref: participantRef(member.participant_jid),
-            name: member.display_name,
+            name: cleanDisplayName(member.display_name, member.participant_jid) || 'Unnamed member',
             avatarDescription: member.profile_picture_description_url === member.profile_picture_url
                 ? member.profile_picture_description || null
                 : null,
