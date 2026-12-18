@@ -318,7 +318,10 @@ export function searchPeopleMemories({ groupJid, query = '', includeSuggested = 
     `).all(groupJid, Math.max(1, Math.min(Number(limit) || 30, 100)))
         .filter((item) => !cleanQuery || `${item.display_name} ${item.fact}`.toLowerCase().includes(cleanQuery));
 
-    return { groupFacts, members: memberRows };
+    return {
+        groupFacts: groupFacts.map((item) => ({ ...item, memory_ref: `group:${item.id}` })),
+        members: memberRows.map((item) => ({ ...item, memory_ref: `member:${item.id}` }))
+    };
 }
 
 export function getMemberFacts({ groupJid, participantJid, includeSuggested = false }) {
@@ -334,53 +337,46 @@ export function getMemberFacts({ groupJid, participantJid, includeSuggested = fa
 
 export function approvePeopleMemory({ groupJid, memoryId }) {
     if (!isGroupJid(groupJid)) throw new Error('Memory approval is only available in groups.');
-    const id = Number(memoryId);
+    const match = /^(member|group):(\\d+)$/i.exec(String(memoryId || ''));
+    if (!match) throw new Error('Use a memory reference such as member:12 or group:5.');
+    const [, type, rawId] = match;
+    const id = Number(rawId);
     if (!Number.isInteger(id) || id <= 0) throw new Error('Memory ID must be a positive integer.');
 
-    const member = db.prepare("SELECT id FROM member_facts WHERE id = ? AND group_jid = ? AND status = 'suggested'").get(id, groupJid);
-    if (member) {
+    if (type.toLowerCase() === 'member') {
+        const row = db.prepare("SELECT id FROM member_facts WHERE id = ? AND group_jid = ? AND status = 'suggested'").get(id, groupJid);
+        if (!row) return { approved: false };
         db.prepare("UPDATE member_facts SET status = 'confirmed', updated_at = ? WHERE id = ? AND group_jid = ?").run(nowIso(), id, groupJid);
         return { approved: true, type: 'member' };
     }
 
-    const group = db.prepare("SELECT id FROM group_facts WHERE id = ? AND group_jid = ? AND status = 'suggested'").get(id, groupJid);
-    if (group) {
-        db.prepare("UPDATE group_facts SET status = 'confirmed', updated_at = ? WHERE id = ? AND group_jid = ?").run(nowIso(), id, groupJid);
-        return { approved: true, type: 'group' };
-    }
-
-    return { approved: false };
+    const row = db.prepare("SELECT id FROM group_facts WHERE id = ? AND group_jid = ? AND status = 'suggested'").get(id, groupJid);
+    if (!row) return { approved: false };
+    db.prepare("UPDATE group_facts SET status = 'confirmed', updated_at = ? WHERE id = ? AND group_jid = ?").run(nowIso(), id, groupJid);
+    return { approved: true, type: 'group' };
 }
 
 export function forgetPeopleMemory({ groupJid, memoryId, sourceJid = null }) {
     if (!isGroupJid(groupJid)) throw new Error('Memory deletion is only available in groups.');
-    const id = Number(memoryId);
+    const match = /^(member|group):(\\d+)$/i.exec(String(memoryId || ''));
+    if (!match) throw new Error('Use a memory reference such as member:12 or group:5.');
+    const [, type, rawId] = match;
+    const id = Number(rawId);
     if (!Number.isInteger(id) || id <= 0) throw new Error('Memory ID must be a positive integer.');
 
-    const memberMemory = db.prepare(`
-        SELECT id, source_jid FROM member_facts WHERE id = ? AND group_jid = ?
-    `).get(id, groupJid);
-    if (memberMemory) {
-        // Users may delete their own sourced memory; group admins can be supported later.
-        if (sourceJid && memberMemory.source_jid && memberMemory.source_jid !== sourceJid) {
-            throw new Error('You can only delete a memory you created.');
-        }
+    if (type.toLowerCase() === 'member') {
+        const row = db.prepare('SELECT id, source_jid FROM member_facts WHERE id = ? AND group_jid = ?').get(id, groupJid);
+        if (!row) return { deleted: false };
+        if (sourceJid && row.source_jid && row.source_jid !== sourceJid) throw new Error('You can only delete a memory you created.');
         db.prepare('DELETE FROM member_facts WHERE id = ? AND group_jid = ?').run(id, groupJid);
         return { deleted: true, type: 'member' };
     }
 
-    const groupMemory = db.prepare(`
-        SELECT id, source_jid FROM group_facts WHERE id = ? AND group_jid = ?
-    `).get(id, groupJid);
-    if (groupMemory) {
-        if (sourceJid && groupMemory.source_jid && groupMemory.source_jid !== sourceJid) {
-            throw new Error('You can only delete a memory you created.');
-        }
-        db.prepare('DELETE FROM group_facts WHERE id = ? AND group_jid = ?').run(id, groupJid);
-        return { deleted: true, type: 'group' };
-    }
-
-    return { deleted: false };
+    const row = db.prepare('SELECT id, source_jid FROM group_facts WHERE id = ? AND group_jid = ?').get(id, groupJid);
+    if (!row) return { deleted: false };
+    if (sourceJid && row.source_jid && row.source_jid !== sourceJid) throw new Error('You can only delete a memory you created.');
+    db.prepare('DELETE FROM group_facts WHERE id = ? AND group_jid = ?').run(id, groupJid);
+    return { deleted: true, type: 'group' };
 }
 
 export function getPeopleContextForAI({ groupJid, senderJid, mentionedJids = [] }) {
