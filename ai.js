@@ -195,8 +195,6 @@ export async function ensureMemberAvatarDescription(sock, groupJid, participantJ
     const initialProfile = getMemberProfile(groupJid, participantJid);
     if (!initialProfile) return null;
 
-    const client = getGroqClient();
-    const availableModelIds = await getAvailableModelIds(client);
     const picture = await getMemberProfilePicture(sock, groupJid, participantJid);
     if (!picture.url) return null;
 
@@ -206,6 +204,8 @@ export async function ensureMemberAvatarDescription(sock, groupJid, participantJ
         return profile.profile_picture_description;
     }
 
+    const client = getGroqClient();
+    const availableModelIds = await getAvailableModelIds(client);
     const visionModels = chooseModels(availableModelIds, true);
     for (const model of visionModels) {
         try {
