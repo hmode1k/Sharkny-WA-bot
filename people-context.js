@@ -26,6 +26,8 @@ db.exec(`
         push_name TEXT,
         profile_picture_url TEXT,
         profile_picture_fetched_at TEXT,
+        profile_picture_description TEXT,
+        profile_picture_description_url TEXT,
         first_seen TEXT NOT NULL,
         last_seen TEXT NOT NULL
     );
@@ -95,6 +97,15 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_conversation_messages_recent
         ON conversation_messages(group_jid, timestamp DESC);
 `);
+
+// Lightweight migrations for databases created by earlier versions of this module.
+const participantColumns = new Set(db.prepare('PRAGMA table_info(participants)').all().map((column) => column.name));
+if (!participantColumns.has('profile_picture_description')) {
+    db.exec('ALTER TABLE participants ADD COLUMN profile_picture_description TEXT');
+}
+if (!participantColumns.has('profile_picture_description_url')) {
+    db.exec('ALTER TABLE participants ADD COLUMN profile_picture_description_url TEXT');
+}
 
 const nowIso = () => new Date().toISOString();
 const isGroupJid = (jid) => typeof jid === 'string' && jid.endsWith('@g.us');
@@ -258,6 +269,7 @@ export function getMemberProfile(groupJid, participantJid) {
         SELECT gm.group_jid, gm.participant_jid,
                COALESCE(gm.display_name, p.push_name, gm.participant_jid) AS display_name,
                p.push_name, p.profile_picture_url, p.profile_picture_fetched_at,
+               p.profile_picture_description, p.profile_picture_description_url,
                gm.first_seen, gm.last_seen
         FROM group_members gm
         JOIN participants p ON p.participant_jid = gm.participant_jid
@@ -272,8 +284,8 @@ export async function getMemberProfilePicture(sock, groupJid, participantJid, { 
 
     const fetchedAt = profile.profile_picture_fetched_at ? Date.parse(profile.profile_picture_fetched_at) : 0;
     const cacheIsFresh = Number.isFinite(fetchedAt) && Date.now() - fetchedAt < 6 * 60 * 60 * 1000;
-    if (!forceRefresh && profile.profile_picture_url && cacheIsFresh) {
-        return { url: profile.profile_picture_url, cached: true };
+    if (!forceRefresh && cacheIsFresh) {
+        return { url: profile.profile_picture_url || null, cached: true };
     }
 
     try {
@@ -283,6 +295,9 @@ export async function getMemberProfilePicture(sock, groupJid, participantJid, { 
             SET profile_picture_url = ?, profile_picture_fetched_at = ?
             WHERE participant_jid = ?
         `).run(url || null, nowIso(), participantJid);
+        if (profile.profile_picture_url !== (url || null)) {
+            db.prepare('UPDATE participants SET profile_picture_description = NULL, profile_picture_description_url = NULL WHERE participant_jid = ?').run(participantJid);
+        }
         return { url: url || null, cached: false };
     } catch (error) {
         // WhatsApp may hide profile photos or Baileys may not resolve this JID type.
@@ -291,6 +306,18 @@ export async function getMemberProfilePicture(sock, groupJid, participantJid, { 
         `).run(nowIso(), participantJid);
         return { url: null, error: 'Profile picture is unavailable or private.' };
     }
+}
+
+export function saveMemberAvatarDescription({ participantJid, pictureUrl, description }) {
+    participantJid = resolveParticipantJid(participantJid);
+    const cleanDescription = String(description || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+    if (!participantJid || !pictureUrl || cleanDescription.length < 3) return false;
+    const result = db.prepare(`
+        UPDATE participants
+        SET profile_picture_description = ?, profile_picture_description_url = ?
+        WHERE participant_jid = ? AND profile_picture_url = ?
+    `).run(cleanDescription, pictureUrl, participantJid, pictureUrl);
+    return Number(result.changes) > 0;
 }
 
 export function saveMemberFact({ groupJid, participantJid, fact, sourceJid = null, status = 'confirmed' }) {
@@ -446,7 +473,8 @@ export function getPeopleContextForAI({ groupJid, senderJid, mentionedJids = [] 
 
     const members = db.prepare(`
         SELECT gm.participant_jid,
-               COALESCE(gm.display_name, p.push_name, gm.participant_jid) AS display_name
+               COALESCE(gm.display_name, p.push_name, gm.participant_jid) AS display_name,
+               p.profile_picture_description, p.profile_picture_url
         FROM group_members gm
         JOIN participants p ON p.participant_jid = gm.participant_jid
         WHERE gm.group_jid = ?
@@ -471,6 +499,9 @@ export function getPeopleContextForAI({ groupJid, senderJid, mentionedJids = [] 
         memberFacts.push({
             name: member.display_name,
             jid: member.participant_jid,
+            avatarDescription: member.profile_picture_description_url === member.profile_picture_url
+                ? member.profile_picture_description || null
+                : null,
             facts: facts.map((row) => row.fact)
         });
     }
