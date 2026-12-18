@@ -165,7 +165,20 @@ export async function connectToWhatsApp() {
                 console.log(`[CMD] ${trigger} | From: ${jid}`);
                 const result = await handler(args, msg, sock);
                 if (result) {
-                    if (typeof result === 'object' && result.image) {
+                    if (typeof result === 'object' && Array.isArray(result.images) && result.images.length) {
+                        const replyText = typeof result.text === 'string' ? result.text : '';
+                        if (replyText) {
+                            await sock.sendMessage(jid, { text: replyText }, { quoted: msg });
+                        }
+                        for (let index = 0; index < result.images.length; index += 1) {
+                            const image = result.images[index];
+                            if (!image?.image) continue;
+                            await sock.sendMessage(jid, {
+                                image: image.image,
+                                caption: image.caption || ''
+                            }, index === 0 && !replyText ? { quoted: msg } : {});
+                        }
+                    } else if (typeof result === 'object' && result.image) {
                         await sock.sendMessage(jid, { image: result.image, caption: result.caption || result.text || '' }, { quoted: msg });
                     } else {
                         await sock.sendMessage(jid, { text: typeof result === 'string' ? result : result.text }, { quoted: msg });
