@@ -25,7 +25,7 @@ export const commands = {
         return {
             text: `🤖 *Sharkny Bot Command Center* 🤖\n\n` +
                   `• \`!sharkny ...\` — Search single titles or browse 5-item paged lists.\n` +
-                  `• \`!ai <prompt>\` — Chat with Gemini (supports quoted image/text context).\n` +
+                  `• \`!ai <prompt>\` — Chat with Groq AI; use `!ai` or `!اي` (supports quoted image/text context).\n` +
                   `• \`!deals free\` — View active 100% free games on Steam & Epic Games.\n` +
                   `• \`!deals discount [min%]\` — Top-ranked Steam deals (optional min %, e.g. \`!deals discount 90\`).\n` +
                   `• \`!discount <gamename>\` — Get detailed price, discount & game info for any Steam game.\n` +
