@@ -265,7 +265,7 @@ async function searchCommonsImages(query) {
             const imageResponse = await fetch(imageUrl, { signal: AbortSignal.timeout(12000) });
             if (!imageResponse.ok) continue;
             const mimeType = (imageResponse.headers.get('content-type') || '').split(';')[0];
-            if (!mimeType.startsWith('image/')) continue;
+            if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mimeType)) continue;
             const bytes = Buffer.from(await imageResponse.arrayBuffer());
             if (!bytes.length || bytes.length > 5 * 1024 * 1024) continue;
 
