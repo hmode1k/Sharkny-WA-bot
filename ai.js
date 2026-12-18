@@ -152,9 +152,7 @@ function hasExplicitMemoryIntent(text) {
 function runPeopleTool(name, rawArgs, { groupJid, senderJid, userText }) {
     if (!groupJid) return { error: 'People memory tools are only available in group chats.' };
     const args = typeof rawArgs === 'string' ? JSON.parse(rawArgs) : rawArgs;
-    const status = hasExplicitMemoryIntent(userText) && args.confidence === 'explicit'
-        ? 'confirmed'
-        : 'suggested';
+    const explicitMemoryRequest = hasExplicitMemoryIntent(userText) && args.confidence === 'explicit';
 
     switch (name) {
         case 'save_member_fact': {
@@ -162,16 +160,26 @@ function runPeopleTool(name, rawArgs, { groupJid, senderJid, userText }) {
             if (!getMemberProfile(groupJid, participantJid)) {
                 return { error: 'That participant is not known in this group. Do not invent participant IDs.' };
             }
+            // A sender can confirm facts about themselves. Facts about another member
+            // remain suggestions so the group can review them instead of silently profiling others.
+            const memberStatus = explicitMemoryRequest && participantJid === senderJid
+                ? 'confirmed'
+                : 'suggested';
             return saveMemberFact({
                 groupJid,
                 participantJid,
                 fact: args.fact,
                 sourceJid: senderJid,
-                status
+                status: memberStatus
             });
         }
         case 'save_group_fact':
-            return saveGroupFact({ groupJid, fact: args.fact, sourceJid: senderJid, status });
+            return saveGroupFact({
+                groupJid,
+                fact: args.fact,
+                sourceJid: senderJid,
+                status: explicitMemoryRequest ? 'confirmed' : 'suggested'
+            });
         case 'search_people_memories':
             return searchPeopleMemories({
                 groupJid,
