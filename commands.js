@@ -12,7 +12,8 @@ import {
     getParticipantJid,
     saveGroupFact,
     saveMemberFact,
-    searchPeopleMemories
+    searchPeopleMemories,
+    syncGroupMetadata
 } from './people-context.js';
 
 export const commands = {
@@ -94,6 +95,7 @@ export const commands = {
         const groupJid = msg.key.remoteJid;
         if (!groupJid?.endsWith('@g.us')) return { text: 'ℹ️ The people profile command is available in group chats.' };
 
+        try { await syncGroupMetadata(sock, groupJid, { forceRefresh: true }); } catch {}
         const senderJid = getParticipantJid(msg);
         const mentionedJids = getMessageContextInfo(msg.message).mentionedJid || [];
         const targetJid = mentionedJids[0] || senderJid;
@@ -109,8 +111,7 @@ export const commands = {
 
         const facts = getMemberFacts({ groupJid, participantJid: targetJid });
         const caption = [
-            `👤 *${profile.display_name}*`,
-            `🆔 ${profile.participant_jid}`,
+            `👤 *${profile.display_name || 'Unnamed member'}*`,
             profile.profile_picture_description ? `🖼️ Avatar: ${profile.profile_picture_description}` : null,
             facts.length ? '\n*Known facts:*\n' + facts.map((fact) => `• ${fact.fact}`).join('\n') : '\nNo confirmed facts saved yet.'
         ].filter(Boolean).join('\n');
