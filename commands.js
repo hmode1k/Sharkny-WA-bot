@@ -10,7 +10,6 @@ import {
     getMemberProfilePicture,
     getMessageContextInfo,
     getParticipantJid,
-    listGroupMembers,
     saveGroupFact,
     saveMemberFact,
     searchPeopleMemories
@@ -39,6 +38,10 @@ export const commands = {
             text: `🤖 *Sharkny Bot Command Center* 🤖\n\n` +
                   `• \`!sharkny ...\` — Search single titles or browse 5-item paged lists.\n` +
                   `• \`!ai <prompt>\` — Chat with Groq AI; use `!ai` or `!اي` (supports quoted image/text context).\n` +
+                  `• \`!who [@mention]\` — Show a group member's identity and saved facts.\n` +
+                  `• \`!remember me <fact>\` — Save a fact about yourself; \`!remember group <fact>\` saves a group fact.\n` +
+                  `• \`!memory [approve member:id|group:id]\` — View group memories and approve suggestions.\n` +
+                  `• \`!forget member:id|group:id\` — Delete a memory you created.\n` +
                   `• \`!deals free\` — View active 100% free games on Steam & Epic Games.\n` +
                   `• \`!deals discount [min%]\` — Top-ranked Steam deals (optional min %, e.g. \`!deals discount 90\`).\n` +
                   `• \`!discount <gamename>\` — Get detailed price, discount & game info for any Steam game.\n` +
@@ -85,7 +88,8 @@ export const commands = {
         if (subCmd === 'tv' || subCmd === 'movie') return await searchTMDB(subCmd, rest);
         return { text: `❌ Unknown type "${subCmd}". Use \`game\`, \`tv\`, \`movie\`, or \`list <type>\`. Type \`!help\` for commands.` };
     },
-    '!ai': handleAI,\n    '!اي': handleAI,
+    '!ai': handleAI,
+    '!اي': handleAI,
     '!who': async (args, msg, sock) => {
         const groupJid = msg.key.remoteJid;
         if (!groupJid?.endsWith('@g.us')) return { text: 'ℹ️ The people profile command is available in group chats.' };
@@ -126,7 +130,6 @@ export const commands = {
     '!memory': async (args, msg) => {
         const groupJid = msg.key.remoteJid;
         if (!groupJid?.endsWith('@g.us')) return { text: 'ℹ️ People and group memories are currently available in group chats only.' };
-        const senderJid = getParticipantJid(msg);
         const parts = (args || '').trim().split(/\\s+/).filter(Boolean);
 
         if (parts[0]?.toLowerCase() === 'approve') {
