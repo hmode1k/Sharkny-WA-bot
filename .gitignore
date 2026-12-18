@@ -4,3 +4,9 @@ node_modules/*
 auth_info_baileys
 auth_info_baileys/*
 .env
+
+# Persistent bot context database (never commit group/member memories)
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
