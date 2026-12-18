@@ -1,5 +1,5 @@
 import { searchIGDB, listIGDBGames, searchTMDB, listTMDBMedia } from './sharkny.js';
-import { handleAI } from './ai.js';
+import { handleAI, ensureMemberAvatarDescription } from './ai.js';
 import { fetchActiveFreebies, fetchBestSteamDeals, handleDiscountDetail, formatDiscountListMessages } from './deals.js';
 import { sleepJitter } from './utils.js';
 import {
@@ -97,15 +97,23 @@ export const commands = {
         const senderJid = getParticipantJid(msg);
         const mentionedJids = getMessageContextInfo(msg.message).mentionedJid || [];
         const targetJid = mentionedJids[0] || senderJid;
-        const profile = getMemberProfile(groupJid, targetJid);
+        let profile = getMemberProfile(groupJid, targetJid);
         if (!profile) return { text: 'I have not seen that participant in this group yet. Ask them to send a message first, or tag them in a group message.' };
+
+        try {
+            await ensureMemberAvatarDescription(sock, groupJid, targetJid);
+            profile = getMemberProfile(groupJid, targetJid) || profile;
+        } catch (error) {
+            console.warn('[PeopleContext] Avatar description failed:', error?.message || error);
+        }
 
         const facts = getMemberFacts({ groupJid, participantJid: targetJid });
         const caption = [
             `👤 *${profile.display_name}*`,
             `🆔 ${profile.participant_jid}`,
+            profile.profile_picture_description ? `🖼️ Avatar: ${profile.profile_picture_description}` : null,
             facts.length ? '\n*Known facts:*\n' + facts.map((fact) => `• ${fact.fact}`).join('\n') : '\nNo confirmed facts saved yet.'
-        ].join('\n');
+        ].filter(Boolean).join('\n');
 
         const picture = await getMemberProfilePicture(sock, groupJid, targetJid);
         if (picture.url) return { image: { url: picture.url }, caption };
