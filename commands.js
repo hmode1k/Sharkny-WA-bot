@@ -72,7 +72,7 @@ export const commands = {
         if (subCmd === 'tv' || subCmd === 'movie') return await searchTMDB(subCmd, rest);
         return { text: `❌ Unknown type "${subCmd}". Use \`game\`, \`tv\`, \`movie\`, or \`list <type>\`. Type \`!help\` for commands.` };
     },
-    '!ai': handleAI,
+    '!ai': handleAI,\n    '!اي': handleAI,
     '!ping': async () => ({ text: 'Pong! 🏓' }),
     '!discount': async (args, msg, sock) => {
         const jid = msg.key.remoteJid;
