@@ -30,6 +30,12 @@ db.exec(`
         last_seen TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS participant_aliases (
+        alias_jid TEXT PRIMARY KEY,
+        participant_jid TEXT NOT NULL,
+        FOREIGN KEY (participant_jid) REFERENCES participants(participant_jid) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS group_members (
         group_jid TEXT NOT NULL,
         participant_jid TEXT NOT NULL,
@@ -92,6 +98,20 @@ db.exec(`
 
 const nowIso = () => new Date().toISOString();
 const isGroupJid = (jid) => typeof jid === 'string' && jid.endsWith('@g.us');
+const groupMetadataSyncedAt = new Map();
+
+export function resolveParticipantJid(jid) {
+    if (!jid) return null;
+    return db.prepare('SELECT participant_jid FROM participant_aliases WHERE alias_jid = ?').get(jid)?.participant_jid || jid;
+}
+
+function addParticipantAlias(aliasJid, participantJid) {
+    if (!aliasJid || !participantJid) return;
+    db.prepare(`
+        INSERT INTO participant_aliases (alias_jid, participant_jid) VALUES (?, ?)
+        ON CONFLICT(alias_jid) DO UPDATE SET participant_jid = excluded.participant_jid
+    `).run(aliasJid, participantJid);
+}
 
 function unwrapMessage(message) {
     let current = message;
@@ -151,6 +171,7 @@ function upsertParticipant(participantJid, pushName = null) {
             push_name = COALESCE(excluded.push_name, participants.push_name),
             last_seen = excluded.last_seen
     `).run(participantJid, pushName, now, now);
+    addParticipantAlias(participantJid, participantJid);
 }
 
 function upsertGroupMember(groupJid, participantJid, displayName = null) {
@@ -166,8 +187,34 @@ function upsertGroupMember(groupJid, participantJid, displayName = null) {
 
 export function getParticipantJid(msg) {
     const groupJid = msg?.key?.remoteJid;
-    if (isGroupJid(groupJid)) return msg?.key?.participant || msg?.participant || null;
+    if (isGroupJid(groupJid)) return resolveParticipantJid(msg?.key?.participant || msg?.participant || null);
     return groupJid || null;
+}
+
+export async function syncGroupMetadata(sock, groupJid, { forceRefresh = false } = {}) {
+    if (!isGroupJid(groupJid)) return null;
+    const lastSynced = groupMetadataSyncedAt.get(groupJid) || 0;
+    if (!forceRefresh && Date.now() - lastSynced < 10 * 60 * 1000) return null;
+
+    try {
+        const metadata = await sock.groupMetadata(groupJid);
+        upsertGroup(groupJid, metadata.subject || null);
+        for (const participant of metadata.participants || []) {
+            const canonicalJid = participant.id || participant.lid || participant.phoneNumber;
+            if (!canonicalJid) continue;
+            const displayName = participant.name || participant.notify || participant.pushName || participant.verifiedName || null;
+            upsertParticipant(canonicalJid, displayName);
+            upsertGroupMember(groupJid, canonicalJid, displayName);
+            for (const alias of new Set([participant.id, participant.lid, participant.phoneNumber, participant.jid].filter(Boolean))) {
+                addParticipantAlias(alias, canonicalJid);
+            }
+        }
+        groupMetadataSyncedAt.set(groupJid, Date.now());
+        return metadata;
+    } catch (error) {
+        console.warn('[PeopleContext] Could not sync group metadata:', error?.message || error);
+        return null;
+    }
 }
 
 /**
@@ -183,7 +230,7 @@ export function observeGroupMessage(msg, body = getMessageText(msg?.message)) {
 
     const contextInfo = getMessageContextInfo(msg.message);
     const mentionedJids = Array.isArray(contextInfo.mentionedJid)
-        ? [...new Set(contextInfo.mentionedJid.filter((jid) => typeof jid === 'string' && jid))]
+        ? [...new Set(contextInfo.mentionedJid.filter((jid) => typeof jid === 'string' && jid).map(resolveParticipantJid))]
         : [];
 
     upsertGroup(groupJid);
@@ -206,6 +253,7 @@ export function observeGroupMessage(msg, body = getMessageText(msg?.message)) {
 
 export function getMemberProfile(groupJid, participantJid) {
     if (!isGroupJid(groupJid) || !participantJid) return null;
+    participantJid = resolveParticipantJid(participantJid);
     return db.prepare(`
         SELECT gm.group_jid, gm.participant_jid,
                COALESCE(gm.display_name, p.push_name, gm.participant_jid) AS display_name,
@@ -218,6 +266,7 @@ export function getMemberProfile(groupJid, participantJid) {
 }
 
 export async function getMemberProfilePicture(sock, groupJid, participantJid, { forceRefresh = false } = {}) {
+    participantJid = resolveParticipantJid(participantJid);
     const profile = getMemberProfile(groupJid, participantJid);
     if (!profile) return { url: null, error: 'Participant has not been observed in this group yet.' };
 
@@ -247,6 +296,7 @@ export async function getMemberProfilePicture(sock, groupJid, participantJid, { 
 export function saveMemberFact({ groupJid, participantJid, fact, sourceJid = null, status = 'confirmed' }) {
     const cleanFact = String(fact || '').trim().replace(/\s+/g, ' ');
     if (!isGroupJid(groupJid)) throw new Error('Member facts can only be saved for a group.');
+    participantJid = resolveParticipantJid(participantJid);
     if (!participantJid) throw new Error('A participant ID is required.');
     if (cleanFact.length < 3 || cleanFact.length > 500) throw new Error('Fact must be between 3 and 500 characters.');
     if (!['confirmed', 'suggested'].includes(status)) throw new Error('Invalid memory status.');
@@ -326,6 +376,7 @@ export function searchPeopleMemories({ groupJid, query = '', includeSuggested = 
 
 export function getMemberFacts({ groupJid, participantJid, includeSuggested = false }) {
     if (!isGroupJid(groupJid) || !participantJid) return [];
+    participantJid = resolveParticipantJid(participantJid);
     const statusClause = includeSuggested ? '' : " AND status = 'confirmed'";
     return db.prepare(`
         SELECT id, fact, status, source_jid, updated_at
@@ -381,6 +432,8 @@ export function forgetPeopleMemory({ groupJid, memoryId, sourceJid = null }) {
 
 export function getPeopleContextForAI({ groupJid, senderJid, mentionedJids = [] }) {
     if (!isGroupJid(groupJid)) return '';
+    senderJid = resolveParticipantJid(senderJid);
+    mentionedJids = mentionedJids.map(resolveParticipantJid);
     const group = db.prepare('SELECT subject FROM groups WHERE group_jid = ?').get(groupJid);
     const groupFacts = db.prepare(`
         SELECT fact FROM group_facts
