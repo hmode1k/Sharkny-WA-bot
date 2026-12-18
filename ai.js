@@ -207,7 +207,7 @@ export async function ensureMemberAvatarDescription(sock, groupJid, participantJ
     const initialProfile = getMemberProfile(groupJid, participantJid);
     if (!initialProfile) return null;
 
-    const picture = await getMemberProfilePicture(sock, groupJid, participantJid);
+    const picture = await getMemberProfilePicture(sock, groupJid, participantJid, { forceRefresh: true });
     if (!picture.url) return null;
 
     const profile = getMemberProfile(groupJid, participantJid);
