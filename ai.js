@@ -145,7 +145,7 @@ const PEOPLE_TOOLS = [
 ];
 
 function hasExplicitMemoryIntent(text) {
-    return /\\b(remember|save|store|keep in mind|don't forget|do not forget|forget this)\\b/i.test(text || '')
+    return /\b(remember|save|store|keep in mind|don't forget|do not forget|forget this)\b/i.test(text || '')
         || /تذكر|احفظ|خلي ببالك|لا تنسى|انسَ/i.test(text || '');
 }
 
