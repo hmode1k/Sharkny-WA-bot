@@ -37,7 +37,7 @@ export const commands = {
         return {
             text: `🤖 *Sharkny Bot Command Center* 🤖\n\n` +
                   `• \`!sharkny ...\` — Search single titles or browse 5-item paged lists.\n` +
-                  `• \`!ai <prompt>\` — Chat with Groq AI; use `!ai` or `!اي` (supports quoted image/text context).\n` +
+                  `• \`!ai <prompt>\` — Chat with Groq AI; use \`!ai\` or \`!اي\` (supports quoted image/text context).\n` +
                   `• \`!who [@mention]\` — Show a group member's identity and saved facts.\n` +
                   `• \`!remember me <fact>\` — Save a fact about yourself; \`!remember group <fact>\` saves a group fact.\n` +
                   `• \`!memory [approve member:id|group:id]\` — View group memories and approve suggestions.\n` +
@@ -104,18 +104,18 @@ export const commands = {
         const caption = [
             `👤 *${profile.display_name}*`,
             `🆔 ${profile.participant_jid}`,
-            facts.length ? '\\n*Known facts:*\\n' + facts.map((fact) => `• ${fact.fact}`).join('\\n') : '\\nNo confirmed facts saved yet.'
-        ].join('\\n');
+            facts.length ? '\n*Known facts:*\n' + facts.map((fact) => `• ${fact.fact}`).join('\n') : '\nNo confirmed facts saved yet.'
+        ].join('\n');
 
         const picture = await getMemberProfilePicture(sock, groupJid, targetJid);
         if (picture.url) return { image: { url: picture.url }, caption };
-        return { text: caption + '\\n\\n🖼️ Profile picture unavailable or hidden by privacy settings.' };
+        return { text: caption + '\n\n🖼️ Profile picture unavailable or hidden by privacy settings.' };
     },
     '!remember': async (args, msg) => {
         const groupJid = msg.key.remoteJid;
         if (!groupJid?.endsWith('@g.us')) return { text: 'ℹ️ People and group memories are currently available in group chats only.' };
         const senderJid = getParticipantJid(msg);
-        const split = (args || '').trim().match(/^(me|group)\\s+([\\s\\S]+)$/i);
+        const split = (args || '').trim().match(/^(me|group)\s+([\s\S]+)$/i);
         if (!split) return { text: 'Usage: `!remember me <fact>` or `!remember group <shared fact>`. To save a fact about another member, ask the AI to suggest it with `!ai remember that @mention ...`.' };
 
         const target = split[1].toLowerCase();
@@ -130,7 +130,7 @@ export const commands = {
     '!memory': async (args, msg) => {
         const groupJid = msg.key.remoteJid;
         if (!groupJid?.endsWith('@g.us')) return { text: 'ℹ️ People and group memories are currently available in group chats only.' };
-        const parts = (args || '').trim().split(/\\s+/).filter(Boolean);
+        const parts = (args || '').trim().split(/\s+/).filter(Boolean);
 
         if (parts[0]?.toLowerCase() === 'approve') {
             if (!parts[1]) return { text: 'Usage: `!memory approve member:12` or `!memory approve group:5`.' };
@@ -147,7 +147,7 @@ export const commands = {
             lines.push(`• ${item.memory_ref} [${item.status}] ${item.display_name}: ${item.fact}`);
         }
         if (!lines.length) return { text: 'No memories saved for this group yet. Use `!remember me <fact>`, `!remember group <fact>`, or ask the AI to remember something.' };
-        return { text: '🧠 *Group memories*\\n' + lines.join('\\n') + '\\n\\nApprove a suggestion with `!memory approve member:12`. Delete a memory you created with `!forget member:12`.' };
+        return { text: '🧠 *Group memories*\n' + lines.join('\n') + '\n\nApprove a suggestion with `!memory approve member:12`. Delete a memory you created with `!forget member:12`.' };
     },
     '!forget': async (args, msg) => {
         const groupJid = msg.key.remoteJid;
