@@ -309,29 +309,26 @@ export async function getMemberProfilePicture(sock, groupJid, participantJid, { 
         return { url: profile.profile_picture_url || null, cached: true };
     }
 
-    try {
-        const url = await sock.profilePictureUrl(participantJid, 'image');
-        db.prepare(`
-            UPDATE participants
-            SET profile_picture_url = ?, profile_picture_fetched_at = ?
-            WHERE participant_jid = ?
-        `).run(url || null, nowIso(), participantJid);
-        if (profile.profile_picture_url !== (url || null)) {
-            db.prepare('UPDATE participants SET profile_picture_description = NULL, profile_picture_description_url = NULL WHERE participant_jid = ?').run(participantJid);
+    const aliases = db.prepare('SELECT alias_jid FROM participant_aliases WHERE participant_jid = ?').all(participantJid).map((row) => row.alias_jid);
+    aliases.sort((a, b) => Number(b.endsWith('@s.whatsapp.net')) - Number(a.endsWith('@s.whatsapp.net')));
+    const candidates = [...new Set([participantJid, ...aliases])];
+    let lastError = null;
+    for (const candidate of candidates) {
+        try {
+            const url = await sock.profilePictureUrl(candidate, 'image');
+            db.prepare(`UPDATE participants SET profile_picture_url = ?, profile_picture_fetched_at = ? WHERE participant_jid = ?`)
+                .run(url || null, nowIso(), participantJid);
+            if (profile.profile_picture_url !== (url || null)) {
+                db.prepare('UPDATE participants SET profile_picture_description = NULL, profile_picture_description_url = NULL WHERE participant_jid = ?').run(participantJid);
+            }
+            if (url) return { url, cached: false };
+        } catch (error) {
+            lastError = error;
         }
-        return { url: url || null, cached: false };
-    } catch (error) {
-        // WhatsApp may hide profile photos or Baileys may not resolve this JID type.
-        db.prepare(`
-            UPDATE participants
-            SET profile_picture_url = NULL,
-                profile_picture_fetched_at = ?,
-                profile_picture_description = NULL,
-                profile_picture_description_url = NULL
-            WHERE participant_jid = ?
-        `).run(nowIso(), participantJid);
-        return { url: null, error: 'Profile picture is unavailable or private.' };
     }
+    db.prepare(`UPDATE participants SET profile_picture_url = NULL, profile_picture_fetched_at = ?, profile_picture_description = NULL, profile_picture_description_url = NULL WHERE participant_jid = ?`)
+        .run(nowIso(), participantJid);
+    return { url: null, error: lastError?.message || 'Profile picture is unavailable or private.' };
 }
 
 export function saveMemberAvatarDescription({ participantJid, pictureUrl, description }) {
