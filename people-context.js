@@ -231,7 +231,7 @@ export async function syncGroupMetadata(sock, groupJid, { forceRefresh = false }
         upsertGroup(groupJid, metadata.subject || null);
         for (const participant of metadata.participants || []) {
             const phoneJid = participant.phoneNumber ? (participant.phoneNumber.includes('@') ? participant.phoneNumber : participant.phoneNumber + '@s.whatsapp.net') : null;
-            const canonicalJid = phoneJid || participant.id || participant.lid || participant.jid;
+            const canonicalJid = participant.id || participant.lid || phoneJid || participant.jid;
             if (!canonicalJid) continue;
             const displayName = cleanDisplayName(participant.name || participant.notify || participant.pushName || participant.verifiedName, canonicalJid);
             upsertParticipant(canonicalJid, displayName);
