@@ -416,9 +416,12 @@ export function forgetPeopleMemory({ groupJid, memoryId, sourceJid = null }) {
     if (!Number.isInteger(id) || id <= 0) throw new Error('Memory ID must be a positive integer.');
 
     if (type.toLowerCase() === 'member') {
-        const row = db.prepare('SELECT id, source_jid FROM member_facts WHERE id = ? AND group_jid = ?').get(id, groupJid);
+        const row = db.prepare('SELECT id, source_jid, participant_jid FROM member_facts WHERE id = ? AND group_jid = ?').get(id, groupJid);
         if (!row) return { deleted: false };
-        if (sourceJid && row.source_jid && row.source_jid !== sourceJid) throw new Error('You can only delete a memory you created.');
+        const requesterJid = resolveParticipantJid(sourceJid);
+        if (requesterJid && row.source_jid && row.source_jid !== requesterJid && row.participant_jid !== requesterJid) {
+            throw new Error('You can only delete a memory you created or a fact about yourself.');
+        }
         db.prepare('DELETE FROM member_facts WHERE id = ? AND group_jid = ?').run(id, groupJid);
         return { deleted: true, type: 'member' };
     }
