@@ -7,6 +7,8 @@ import {
     getParticipantJid,
     getPeopleContextForAI,
     getMemberProfile,
+    getMemberProfilePicture,
+    saveMemberAvatarDescription,
     saveMemberFact,
     saveGroupFact,
     searchPeopleMemories,
@@ -188,6 +190,60 @@ function runPeopleTool(name, rawArgs, { groupJid, senderJid, userText }) {
     }
 }
 
+export async function ensureMemberAvatarDescription(sock, groupJid, participantJid) {
+    if (!groupJid || !participantJid) return null;
+    const initialProfile = getMemberProfile(groupJid, participantJid);
+    if (!initialProfile) return null;
+
+    const client = getGroqClient();
+    const availableModelIds = await getAvailableModelIds(client);
+    const picture = await getMemberProfilePicture(sock, groupJid, participantJid);
+    if (!picture.url) return null;
+
+    const profile = getMemberProfile(groupJid, participantJid);
+    if (profile?.profile_picture_description
+        && profile.profile_picture_description_url === picture.url) {
+        return profile.profile_picture_description;
+    }
+
+    const visionModels = chooseModels(availableModelIds, true);
+    for (const model of visionModels) {
+        try {
+            const response = await client.chat.completions.create({
+                model,
+                messages: [{
+                    role: 'user',
+                    content: [
+                        {
+                            type: 'text',
+                            text: 'Describe only the visible, non-sensitive contents of this WhatsApp profile avatar in one short sentence (for example, an illustrated cat on a blue background). Do not infer the person’s identity, age, gender, personality, beliefs, or other personal traits.'
+                        },
+                        { type: 'image_url', image_url: { url: picture.url } }
+                    ]
+                }],
+                max_completion_tokens: 120
+            });
+            const description = response.choices?.[0]?.message?.content;
+            if (typeof description === 'string' && description.trim()) {
+                const cleanDescription = description.trim().slice(0, 300);
+                saveMemberAvatarDescription({
+                    participantJid,
+                    pictureUrl: picture.url,
+                    description: cleanDescription
+                });
+                return cleanDescription;
+            }
+        } catch (error) {
+            if (isRetryableModelError(error)) {
+                console.warn(`Groq avatar description model ${model} failed; trying fallback:`, error.message);
+                continue;
+            }
+            throw error;
+        }
+    }
+    return null;
+}
+
 export async function handleAI(args, msg, sock) {
     const jid = msg.key.remoteJid;
     const contextInfo = getMessageContextInfo(msg.message);
@@ -195,9 +251,7 @@ export async function handleAI(args, msg, sock) {
     const groupJid = jid?.endsWith('@g.us') ? jid : null;
     const senderJid = getParticipantJid(msg);
     const mentionedJids = Array.isArray(contextInfo?.mentionedJid) ? contextInfo.mentionedJid : [];
-    const peopleContext = groupJid
-        ? getPeopleContextForAI({ groupJid, senderJid, mentionedJids })
-        : '';
+    let peopleContext = '';
 
     let quotedText = '';
     let quotedImageBuffer = null;
@@ -244,6 +298,19 @@ export async function handleAI(args, msg, sock) {
         const client = getGroqClient();
         const hasImage = Boolean(quotedImageBuffer);
         const availableModelIds = await getAvailableModelIds(client);
+
+        if (groupJid) {
+            const avatarTargets = [...new Set([senderJid, ...mentionedJids].filter(Boolean))].slice(0, 3);
+            for (const participantJid of avatarTargets) {
+                try {
+                    await ensureMemberAvatarDescription(sock, groupJid, participantJid);
+                } catch (error) {
+                    console.warn('[PeopleContext] Could not describe member avatar:', error?.message || error);
+                }
+            }
+            peopleContext = getPeopleContextForAI({ groupJid, senderJid, mentionedJids });
+        }
+
         const modelCandidates = chooseModels(availableModelIds, hasImage);
 
         if (!modelCandidates.length) {
