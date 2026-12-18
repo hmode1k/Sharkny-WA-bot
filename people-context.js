@@ -97,6 +97,22 @@ db.exec(`
         ON group_facts(group_jid, status);
     CREATE INDEX IF NOT EXISTS idx_conversation_messages_recent
         ON conversation_messages(group_jid, timestamp DESC);
+
+    -- Bounded short-term conversation history for AI replies in groups and direct chats.
+    CREATE TABLE IF NOT EXISTS chat_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_jid TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        sender_jid TEXT NOT NULL,
+        sender_name TEXT,
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        body TEXT NOT NULL,
+        timestamp TEXT NOT NULL,
+        UNIQUE (chat_jid, message_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_chat_messages_recent
+        ON chat_messages(chat_jid, id DESC);
 `);
 
 // Lightweight migrations for databases created by earlier versions of this module.
@@ -558,6 +574,90 @@ export function listGroupMembers(groupJid, limit = 30) {
         ORDER BY gm.last_seen DESC LIMIT ?
     `).all(groupJid, Math.max(1, Math.min(Number(limit) || 30, 100)))
         .map((item) => ({ ...item, display_name: cleanDisplayName(item.display_name, item.participant_jid) || 'Unnamed member' }));
+}
+
+
+function messageTimestampToIso(value) {
+    if (value !== null && value !== undefined) {
+        const numeric = Number(typeof value === 'object' && typeof value.toNumber === 'function'
+            ? value.toNumber()
+            : value);
+        if (Number.isFinite(numeric) && numeric > 0) {
+            const milliseconds = numeric < 1e12 ? numeric * 1000 : numeric;
+            const date = new Date(milliseconds);
+            if (Number.isFinite(date.getTime())) return date.toISOString();
+        }
+        if (typeof value === 'string') {
+            const parsed = Date.parse(value);
+            if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+        }
+    }
+    return nowIso();
+}
+
+/**
+ * Store one text message in the short-term context window.
+ * Each chat is strictly capped at 20 messages; older messages are deleted.
+ */
+export function recordChatMessage({
+    chatJid,
+    messageId,
+    senderJid,
+    senderName = null,
+    role = 'user',
+    body,
+    timestamp = null
+}) {
+    if (typeof chatJid !== 'string' || !chatJid || typeof messageId !== 'string' || !messageId) return false;
+    if (!['user', 'assistant'].includes(role)) throw new Error('Invalid chat message role.');
+    const cleanBody = String(body || '').trim().slice(0, 4000);
+    if (!cleanBody || !senderJid) return false;
+
+    const cleanName = role === 'assistant'
+        ? 'Sharkny'
+        : cleanDisplayName(senderName, senderJid);
+    db.prepare(`
+        INSERT INTO chat_messages (chat_jid, message_id, sender_jid, sender_name, role, body, timestamp)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(chat_jid, message_id) DO NOTHING
+    `).run(chatJid, messageId, senderJid, cleanName, role, cleanBody, messageTimestampToIso(timestamp));
+
+    // The limit is per chat, not global. A busy group cannot evict another chat's context.
+    db.prepare(`
+        DELETE FROM chat_messages
+        WHERE chat_jid = ?
+          AND id NOT IN (
+              SELECT id FROM chat_messages
+              WHERE chat_jid = ?
+              ORDER BY id DESC
+              LIMIT 20
+          )
+    `).run(chatJid, chatJid);
+
+    return true;
+}
+
+/**
+ * Return chronological context, excluding the message currently being answered.
+ * Hard cap remains 20 even if a caller requests a larger window.
+ */
+export function getRecentChatMessages({ chatJid, limit = 20, excludeMessageId = null }) {
+    if (typeof chatJid !== 'string' || !chatJid) return [];
+    const safeLimit = Math.max(1, Math.min(Number(limit) || 20, 20));
+    const rows = excludeMessageId
+        ? db.prepare(`
+            SELECT message_id, sender_jid, sender_name, role, body, timestamp
+            FROM chat_messages
+            WHERE chat_jid = ? AND message_id <> ?
+            ORDER BY id DESC LIMIT ?
+        `).all(chatJid, excludeMessageId, safeLimit)
+        : db.prepare(`
+            SELECT message_id, sender_jid, sender_name, role, body, timestamp
+            FROM chat_messages
+            WHERE chat_jid = ?
+            ORDER BY id DESC LIMIT ?
+        `).all(chatJid, safeLimit);
+    return rows.reverse();
 }
 
 export function getPeopleDatabasePath() {

@@ -6,7 +6,7 @@ import qrcode from 'qrcode-terminal';
 import pino from 'pino';
 import { commands } from './commands.js';
 import { startDealsMonitor } from './deals.js';
-import { getMessageText, observeGroupMessage, syncGroupMetadata } from './people-context.js';
+import { getMessageText, observeGroupMessage, syncGroupMetadata, getParticipantJid, recordChatMessage } from './people-context.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -131,11 +131,25 @@ export async function connectToWhatsApp() {
 
             // Learn group identity and real mention metadata from every incoming group message,
             // not only messages that invoke a bot command.
+            let observation = null;
             try {
-                if (jid?.endsWith('@g.us')) await syncGroupMetadata(sock, jid);
-                observeGroupMessage(msg, textBody);
+                if (jid?.endsWith('@g.us')) {
+                    await syncGroupMetadata(sock, jid);
+                    observation = observeGroupMessage(msg, textBody);
+                }
+                if (textBody) {
+                    recordChatMessage({
+                        chatJid: jid,
+                        messageId: msg.key.id,
+                        senderJid: observation?.senderJid || getParticipantJid(msg) || jid,
+                        senderName: observation?.senderName || msg.pushName || null,
+                        role: 'user',
+                        body: textBody,
+                        timestamp: msg.messageTimestamp
+                    });
+                }
             } catch (error) {
-                console.error('[PeopleContext] Failed to record group participants:', error);
+                console.error('[ChatContext] Failed to record incoming message:', error);
             }
 
             if (!textBody) continue;
