@@ -131,7 +131,7 @@ const PEOPLE_TOOLS = [
         type: 'function',
         function: {
             name: 'forget_people_memory',
-            description: 'Delete a memory created by the current sender. Use only when the sender clearly asks to forget or delete that memory.',
+            description: 'Delete a memory created by the current sender or a member fact about the current sender. Use only when the sender clearly asks to forget or delete that memory.',
             parameters: {
                 type: 'object',
                 properties: {
