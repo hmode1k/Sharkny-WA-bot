@@ -6,7 +6,7 @@ import qrcode from 'qrcode-terminal';
 import pino from 'pino';
 import { commands } from './commands.js';
 import { startDealsMonitor } from './deals.js';
-import { getMessageText, observeGroupMessage } from './people-context.js';
+import { getMessageText, observeGroupMessage, syncGroupMetadata } from './people-context.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -132,6 +132,7 @@ export async function connectToWhatsApp() {
             // Learn group identity and real mention metadata from every incoming group message,
             // not only messages that invoke a bot command.
             try {
+                if (jid?.endsWith('@g.us')) await syncGroupMetadata(sock, jid);
                 observeGroupMessage(msg, textBody);
             } catch (error) {
                 console.error('[PeopleContext] Failed to record group participants:', error);
