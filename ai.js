@@ -133,7 +133,7 @@ const PEOPLE_TOOLS = [
             parameters: {
                 type: 'object',
                 properties: {
-                    memory_id: { type: 'integer', description: 'Memory ID shown by the memory search or memory list.' }
+                    memory_id: { type: 'string', description: 'Exact memory reference such as member:12 or group:5.' }
                 },
                 required: ['memory_id'],
                 additionalProperties: false
