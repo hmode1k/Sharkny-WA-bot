@@ -222,7 +222,7 @@ function formatRateLimitReport(headers, statusCode = 200) {
         ...lines,
         statusCode === 429 ? 'Status: rate-limited (HTTP 429).' : 'Status: probe request succeeded.',
         'Note: this check sends one tiny GPT-OSS 120B request, so it uses one request if the API accepts it.'
-    ].join('\\n');
+    ].join('\n');
 }
 
 async function checkGptOss120RateLimits(client) {
