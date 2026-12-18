@@ -3,7 +3,7 @@ name: Validate bot source
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feature/people-context]
 
 jobs:
   validate:
@@ -22,3 +22,6 @@ jobs:
           done
       - name: Smoke-test SQLite context initialization
         run: node --input-type=module -e "import('./people-context.js').then((m) => console.log('SQLite context initialized at', m.getPeopleDatabasePath()))"
+
+      - name: Smoke-test application module imports
+        run: node --input-type=module -e "await import('./commands.js'); await import('./ai.js'); await import('./whatsapp.js'); console.log('Application modules imported successfully')"
