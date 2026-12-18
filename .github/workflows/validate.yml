@@ -1,0 +1,27 @@
+name: Validate bot source
+
+on:
+  pull_request:
+  push:
+    branches: [main, feature/people-context]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Check JavaScript syntax
+        run: |
+          for file in *.js; do
+            node --check "$file"
+          done
+      - name: Smoke-test SQLite context initialization
+        run: node --input-type=module -e "import('./people-context.js').then((m) => console.log('SQLite context initialized at', m.getPeopleDatabasePath()))"
+
+      - name: Smoke-test application module imports
+        run: node --input-type=module -e "await import('./commands.js'); await import('./ai.js'); await import('./whatsapp.js'); console.log('Application modules imported successfully')"

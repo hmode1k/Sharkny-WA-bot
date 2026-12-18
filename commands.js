@@ -1,7 +1,19 @@
 import { searchIGDB, listIGDBGames, searchTMDB, listTMDBMedia } from './sharkny.js';
-import { handleAI } from './ai.js';
+import { handleAI, ensureMemberAvatarDescription } from './ai.js';
 import { fetchActiveFreebies, fetchBestSteamDeals, handleDiscountDetail, formatDiscountListMessages } from './deals.js';
 import { sleepJitter } from './utils.js';
+import {
+    approvePeopleMemory,
+    forgetPeopleMemory,
+    getMemberFacts,
+    getMemberProfile,
+    getMemberProfilePicture,
+    getMessageContextInfo,
+    getParticipantJid,
+    saveGroupFact,
+    saveMemberFact,
+    searchPeopleMemories
+} from './people-context.js';
 
 export const commands = {
     '!help': async (args) => {
@@ -25,7 +37,11 @@ export const commands = {
         return {
             text: `🤖 *Sharkny Bot Command Center* 🤖\n\n` +
                   `• \`!sharkny ...\` — Search single titles or browse 5-item paged lists.\n` +
-                  `• \`!ai <prompt>\` — Chat with Groq AI; use `!ai` or `!اي` (supports quoted image/text context).\n` +
+                  `• \`!ai <prompt>\` — Chat with Groq AI; use \`!ai\` or \`!اي\` (supports quoted image/text context).\n` +
+                  `• \`!who [@mention]\` — Show a group member's identity and saved facts.\n` +
+                  `• \`!remember me <fact>\` — Save a fact about yourself; \`!remember group <fact>\` saves a group fact.\n` +
+                  `• \`!memory [approve member:id|group:id]\` — View group memories and approve suggestions.\n` +
+                  `• \`!forget member:id|group:id\` — Delete a memory you created.\n` +
                   `• \`!deals free\` — View active 100% free games on Steam & Epic Games.\n` +
                   `• \`!deals discount [min%]\` — Top-ranked Steam deals (optional min %, e.g. \`!deals discount 90\`).\n` +
                   `• \`!discount <gamename>\` — Get detailed price, discount & game info for any Steam game.\n` +
@@ -72,7 +88,83 @@ export const commands = {
         if (subCmd === 'tv' || subCmd === 'movie') return await searchTMDB(subCmd, rest);
         return { text: `❌ Unknown type "${subCmd}". Use \`game\`, \`tv\`, \`movie\`, or \`list <type>\`. Type \`!help\` for commands.` };
     },
-    '!ai': handleAI,\n    '!اي': handleAI,
+    '!ai': handleAI,
+    '!اي': handleAI,
+    '!who': async (args, msg, sock) => {
+        const groupJid = msg.key.remoteJid;
+        if (!groupJid?.endsWith('@g.us')) return { text: 'ℹ️ The people profile command is available in group chats.' };
+
+        const senderJid = getParticipantJid(msg);
+        const mentionedJids = getMessageContextInfo(msg.message).mentionedJid || [];
+        const targetJid = mentionedJids[0] || senderJid;
+        let profile = getMemberProfile(groupJid, targetJid);
+        if (!profile) return { text: 'I have not seen that participant in this group yet. Ask them to send a message first, or tag them in a group message.' };
+
+        try {
+            await ensureMemberAvatarDescription(sock, groupJid, targetJid);
+            profile = getMemberProfile(groupJid, targetJid) || profile;
+        } catch (error) {
+            console.warn('[PeopleContext] Avatar description failed:', error?.message || error);
+        }
+
+        const facts = getMemberFacts({ groupJid, participantJid: targetJid });
+        const caption = [
+            `👤 *${profile.display_name}*`,
+            `🆔 ${profile.participant_jid}`,
+            profile.profile_picture_description ? `🖼️ Avatar: ${profile.profile_picture_description}` : null,
+            facts.length ? '\n*Known facts:*\n' + facts.map((fact) => `• ${fact.fact}`).join('\n') : '\nNo confirmed facts saved yet.'
+        ].filter(Boolean).join('\n');
+
+        const picture = await getMemberProfilePicture(sock, groupJid, targetJid);
+        if (picture.url) return { image: { url: picture.url }, caption };
+        return { text: caption + '\n\n🖼️ Profile picture unavailable or hidden by privacy settings.' };
+    },
+    '!remember': async (args, msg) => {
+        const groupJid = msg.key.remoteJid;
+        if (!groupJid?.endsWith('@g.us')) return { text: 'ℹ️ People and group memories are currently available in group chats only.' };
+        const senderJid = getParticipantJid(msg);
+        const split = (args || '').trim().match(/^(me|group)\s+([\s\S]+)$/i);
+        if (!split) return { text: 'Usage: `!remember me <fact>` or `!remember group <shared fact>`. To save a fact about another member, ask the AI to suggest it with `!ai remember that @mention ...`.' };
+
+        const target = split[1].toLowerCase();
+        const fact = split[2].trim();
+        if (target === 'me') {
+            saveMemberFact({ groupJid, participantJid: senderJid, fact, sourceJid: senderJid, status: 'confirmed' });
+            return { text: '✅ Saved that fact to your profile for this group.' };
+        }
+        saveGroupFact({ groupJid, fact, sourceJid: senderJid, status: 'confirmed' });
+        return { text: '✅ Saved that fact to this group’s memory.' };
+    },
+    '!memory': async (args, msg) => {
+        const groupJid = msg.key.remoteJid;
+        if (!groupJid?.endsWith('@g.us')) return { text: 'ℹ️ People and group memories are currently available in group chats only.' };
+        const parts = (args || '').trim().split(/\s+/).filter(Boolean);
+
+        if (parts[0]?.toLowerCase() === 'approve') {
+            if (!parts[1]) return { text: 'Usage: `!memory approve member:12` or `!memory approve group:5`.' };
+            const result = approvePeopleMemory({ groupJid, memoryId: parts[1] });
+            return { text: result.approved ? `✅ Approved ${parts[1]}.` : 'No suggested memory matched that reference.' };
+        }
+
+        const memories = searchPeopleMemories({ groupJid, includeSuggested: true, limit: 40 });
+        const lines = [];
+        for (const item of memories.groupFacts) {
+            lines.push(`• ${item.memory_ref} [${item.status}] Group: ${item.fact}`);
+        }
+        for (const item of memories.members) {
+            lines.push(`• ${item.memory_ref} [${item.status}] ${item.display_name}: ${item.fact}`);
+        }
+        if (!lines.length) return { text: 'No memories saved for this group yet. Use `!remember me <fact>`, `!remember group <fact>`, or ask the AI to remember something.' };
+        return { text: '🧠 *Group memories*\n' + lines.join('\n') + '\n\nApprove a suggestion with `!memory approve member:12`. Delete a memory you created with `!forget member:12`.' };
+    },
+    '!forget': async (args, msg) => {
+        const groupJid = msg.key.remoteJid;
+        if (!groupJid?.endsWith('@g.us')) return { text: 'ℹ️ People and group memories are currently available in group chats only.' };
+        const senderJid = getParticipantJid(msg);
+        if (!(args || '').trim()) return { text: 'Usage: `!forget member:12` or `!forget group:5`.' };
+        const result = forgetPeopleMemory({ groupJid, memoryId: args.trim(), sourceJid: senderJid });
+        return { text: result.deleted ? '🗑️ Memory deleted.' : 'No memory matched that reference.' };
+    },
     '!ping': async () => ({ text: 'Pong! 🏓' }),
     '!discount': async (args, msg, sock) => {
         const jid = msg.key.remoteJid;
