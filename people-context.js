@@ -302,7 +302,12 @@ export async function getMemberProfilePicture(sock, groupJid, participantJid, { 
     } catch (error) {
         // WhatsApp may hide profile photos or Baileys may not resolve this JID type.
         db.prepare(`
-            UPDATE participants SET profile_picture_fetched_at = ? WHERE participant_jid = ?
+            UPDATE participants
+            SET profile_picture_url = NULL,
+                profile_picture_fetched_at = ?,
+                profile_picture_description = NULL,
+                profile_picture_description_url = NULL
+            WHERE participant_jid = ?
         `).run(nowIso(), participantJid);
         return { url: null, error: 'Profile picture is unavailable or private.' };
     }
